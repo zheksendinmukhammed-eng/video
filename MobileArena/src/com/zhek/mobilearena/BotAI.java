@@ -3,7 +3,6 @@ package com.zhek.mobilearena;
 public class BotAI {
     public static void think(Game g, Unit u, float dt) {
         if (u.respawnT > 0) { u.respawnT -= dt; return; }
-        if (u.stunned(g.time)) return;
         u.thinkT -= dt;
         if (u.thinkT > 0) {
             applyMove(g, u, dt);
@@ -48,10 +47,9 @@ public class BotAI {
             return;
         }
 
-        // лейт-гейм: идём на базу врага
         if (g.time > 720 && hpFrac > 0.5f && enemyBase != null) {
             Unit tgt = bestFarmTarget(g, u);
-            if (tgt == null) tgt = nearestStructure(g, u, u.team == 0 ? 1 : 0, 2500);
+            if (tgt == null) tgt = nearestStructure(g, u, u.team == 0 ? 1 : 0, 2000);
             u.targetId = tgt != null ? tgt.id : -1;
             if (tgt != null && g.dist(u, tgt) > u.atkRange) setState(u, tgt.x, tgt.y, -1);
             else if (tgt == null) setState(u, enemyBase.x, enemyBase.y, -1);
@@ -61,25 +59,18 @@ public class BotAI {
             return;
         }
 
-        // середина игры: командой на Лорда Бездны
-        Unit boss = nearestCampOfKind(g, u, C.CAMP_BOSS, 2600);
-        if (boss != null && g.time > 420 && hpFrac > 0.65f && u.level >= 9 && alliesNear(g, u, boss) >= 2) {
-            u.targetId = boss.id;
-            if (g.dist(u, boss) > u.atkRange) setState(u, boss.x, boss.y, -1);
-            else setState(u, u.x, u.y, -1);
-            trySkills(g, u, boss, null);
-            autoBuy(g, u);
-            return;
-        }
-
         if (threat != null && hpFrac > 0.45f) {
             engage(g, u, threat);
             return;
         }
 
+        Unit myTower = nearestStructure(g, u, u.team, 1400);
         float[] lanePoint = lanePos(g, u);
-        if (lanePoint != null) setState(u, lanePoint[0], lanePoint[1], -1);
-        else if (enemyBase != null) setState(u, enemyBase.x, enemyBase.y, -1);
+        if (lanePoint != null) {
+            setState(u, lanePoint[0], lanePoint[1], -1);
+        } else if (enemyBase != null) {
+            setState(u, enemyBase.x, enemyBase.y, -1);
+        }
 
         Unit farm = bestFarmTarget(g, u);
         if (farm != null) {
@@ -112,7 +103,7 @@ public class BotAI {
         u.targetId = enemy.id;
         float d = g.dist(u, enemy);
         float wantRange = u.atkRange * 0.85f;
-        if (u.heroType == C.HERO_MARKSMAN || u.heroType == C.HERO_MAGE || u.heroType == C.HERO_FROST || u.heroType == C.HERO_NECRO) {
+        if (u.heroType == C.HERO_MARKSMAN || u.heroType == C.HERO_MAGE) {
             if (d < wantRange * 0.55f) setState(u, u.x - (enemy.x - u.x), u.y - (enemy.y - u.y), -1);
             else if (d > wantRange) setState(u, enemy.x, enemy.y, -1);
             else setState(u, u.x, u.y, -1);
@@ -129,17 +120,13 @@ public class BotAI {
             else if (u.skillCd[1] <= 0 && u.mana > 80) g.useSkill(u, 1, heroTarget.x, heroTarget.y);
             return;
         }
-        if (u.heroType == C.HERO_PALADIN && u.skillCd[0] <= 0 && u.mana > 60 && u.hp < u.maxHp * 0.6f) {
-            g.useSkill(u, 0, u.x, u.y);
-            return;
-        }
         if (target != null && u.skillCd[1] <= 0 && u.mana > 90 && g.dist(u, target) < 350) {
             g.useSkill(u, 1, target.x, target.y);
         }
     }
 
     static boolean hasEscape(Unit u) {
-        return u.heroType == C.HERO_ASSASSIN || u.heroType == C.HERO_MAGE || u.heroType == C.HERO_WARRIOR || u.heroType == C.HERO_MARKSMAN || u.heroType == C.HERO_MONK;
+        return u.heroType == C.HERO_ASSASSIN || u.heroType == C.HERO_MAGE || u.heroType == C.HERO_WARRIOR || u.heroType == C.HERO_MARKSMAN;
     }
 
     static boolean hasEscape2(Unit u) {
@@ -147,19 +134,15 @@ public class BotAI {
     }
 
     static void autoBuy(Game g, Unit u) {
-        int[] order;
-        if (u.heroType == C.HERO_MARKSMAN || u.heroType == C.HERO_HUNTRESS) order = new int[]{2, 0, 11, 16, 3, 17};
-        else if (u.heroType == C.HERO_MAGE || u.heroType == C.HERO_FROST || u.heroType == C.HERO_NECRO || u.heroType == C.HERO_STORMPRIEST) order = new int[]{2, 13, 0, 4, 5, 17};
-        else if (u.heroType == C.HERO_PALADIN) order = new int[]{2, 1, 0, 14, 12, 17};
-        else order = new int[]{2, 0, 1, 10, 12, 17};
+        int[] order = {2, 0, 1, 3, 4, 5};
         for (int idx : order) {
-            if (u.items >= 6) break;
+            if (u.items > 6) break;
             if (u.gold >= C.SHOP_COST[idx]) g.buyItem(u, idx);
         }
     }
 
     static float[] lanePos(Game g, Unit u) {
-        // продвигаемся по своей линии за фронтом крипов
+        float[] base = u.team == 0 ? new float[]{360, 3640} : new float[]{3640, 360};
         Unit front = null;
         float bd = 1e9f;
         for (Unit m : g.units) {
@@ -167,25 +150,9 @@ public class BotAI {
             float d = g.dist(u, m);
             if (d < bd) { bd = d; front = m; }
         }
-        if (front != null && bd < 1800) return new float[]{front.x, front.y};
-        if (u.lane >= 0 && u.lane < 3) {
-            float frac = u.team == 0 ? 0.72f : 0.28f;
-            float[] goal = g.team0 ? null : null; // placeholder
-            float[][] wps = Game.LANES[u.lane];
-            float[] p = u.team == 0 ? Game.posAlong(wps, Game.LANE_LEN[u.lane] * frac)
-                    : Game.mirrorPath(Game.LANE_LEN[u.lane] * frac, u.lane);
-            return p;
-        }
-        return new float[]{2000, 2000};
-    }
-
-    static int alliesNear(Game g, Unit u, Unit around) {
-        int n = 0;
-        for (Unit h : g.heroes) {
-            if (h == u || h.dead || h.team != u.team) continue;
-            if (g.dist(h, around) < 900) n++;
-        }
-        return n;
+        if (front != null && bd < 1600) return new float[]{front.x, front.y};
+        float[] goal = u.team == 0 ? new float[]{2000, 2000} : new float[]{2000, 2000};
+        return goal;
     }
 
     static Unit nearestEnemyHero(Game g, Unit u, float range) {
@@ -204,7 +171,7 @@ public class BotAI {
         float bd = 1e9f;
         for (Unit e : g.units) {
             if (e.dead || e.team == u.team) continue;
-            if (e.team == C.TEAM_NEUTRAL && (e.type != Unit.CAMP || e.kind == C.CAMP_RUNE)) continue;
+            if (e.team == C.TEAM_NEUTRAL && e.type != Unit.CAMP) continue;
             if (e.type != Unit.MINION && e.type != Unit.CAMP) continue;
             float d = g.dist(u, e);
             if (d < u.atkRange + 500 && d < bd) { bd = d; best = e; }
@@ -218,8 +185,6 @@ public class BotAI {
         for (Unit e : g.units) {
             if (e.dead || e.team != team) continue;
             if (e.type != Unit.TOWER && e.type != Unit.BASE) continue;
-            // база неуязвима, пока стоят башни — не тратим время
-            if (e.type == Unit.BASE && g.towersAlive(team) > 0) continue;
             float d = g.dist(u, e);
             if (d < range && d < bd) { bd = d; best = e; }
         }
@@ -230,19 +195,7 @@ public class BotAI {
         Unit best = null;
         float bd = 1e9f;
         for (Unit e : g.units) {
-            if (e.dead || e.type != Unit.CAMP || e.kind == C.CAMP_RUNE) continue;
-            if (e.kind == C.CAMP_BOSS) continue;
-            float d = g.dist(u, e);
-            if (d < range && d < bd) { bd = d; best = e; }
-        }
-        return best;
-    }
-
-    static Unit nearestCampOfKind(Game g, Unit u, int kind, float range) {
-        Unit best = null;
-        float bd = 1e9f;
-        for (Unit e : g.units) {
-            if (e.dead || e.type != Unit.CAMP || e.kind != kind) continue;
+            if (e.dead || e.type != Unit.CAMP) continue;
             float d = g.dist(u, e);
             if (d < range && d < bd) { bd = d; best = e; }
         }
