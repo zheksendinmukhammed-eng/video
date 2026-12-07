@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 try:
@@ -64,7 +65,7 @@ async def tts_to_audio_and_cues(
                     (chunk["offset"] / 1e7, chunk["duration"] / 1e7, chunk["text"])
                 )
     if not words:
-        sys.exit("TTS returned no audio. Try again, another voice, or another network.")
+        raise RuntimeError("TTS returned no audio")
 
     cues = []
     start, end, buf = words[0][0], 0.0, ""
@@ -162,7 +163,19 @@ async def main() -> None:
     out = out_dir / f"{stem}.mp4"
 
     print(f"[1/3] TTS voice={VOICE} rate={RATE} ...")
-    cues = await tts_to_audio_and_cues(text, audio, cues_path)
+    for attempt in range(1, 4):
+        try:
+            cues = await tts_to_audio_and_cues(text, audio, cues_path)
+            break
+        except Exception as error:
+            if attempt == 3:
+                sys.exit(
+                    "TTS failed 3 times. Wait 10-15 minutes, switch network "
+                    "(Wi-Fi <-> mobile data), or try another voice."
+                    f"\nLast error: {error}"
+                )
+            print(f"      attempt {attempt} failed ({error}), retrying in 20s...")
+            time.sleep(20)
     print(f"      audio: {audio.stat().st_size} bytes, cues: {len(cues)}")
 
     ffmpeg = find_ffmpeg()
