@@ -3,12 +3,11 @@ package com.zhek.mobilearena;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.graphics.Color;
+import android.opengl.GLSurfaceView;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
@@ -22,7 +21,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-public class GameActivity extends Activity implements GameView.Bridge, Net.Listener {
+public class GameActivity extends Activity implements HUDView.Bridge, Net.Listener {
     public static final String EXTRA_ROLE = "role";
     public static final String EXTRA_MODE = "mode";
     public static final String EXTRA_DIFF = "diff";
@@ -32,7 +31,9 @@ public class GameActivity extends Activity implements GameView.Bridge, Net.Liste
     public static final String EXTRA_UID = "uid";
 
     Game game;
-    GameView view;
+    GameGL renderer;
+    GLSurfaceView glView;
+    HUDView hud;
     Net.Server server;
     Net.Client client;
     Net.Advertiser advertiser;
@@ -82,9 +83,15 @@ public class GameActivity extends Activity implements GameView.Bridge, Net.Liste
 
     void setContent(Game g) {
         game = g;
-        view = new GameView(this, g);
+        renderer = new GameGL(g);
+        glView = new GLSurfaceView(this);
+        glView.setEGLContextClientVersion(2);
+        glView.setRenderer(renderer);
+        glView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        hud = new HUDView(this, g, renderer, this);
         FrameLayout root = (FrameLayout) findViewById(android.R.id.content);
-        root.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(glView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(hud, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     void startSolo() {
@@ -247,12 +254,24 @@ public class GameActivity extends Activity implements GameView.Bridge, Net.Liste
                 Unit me = game.heroByPid(myPid);
                 if (me != null) {
                     me.skillCd[idx] = 6;
-                    game.fxs.add(new Fx(Fx.RING, me.x, me.y, 90, 0xFF88FFCC, 0.4f, ""));
+                    synchronized (game.fxs) {
+                        game.fxs.add(new Fx(Fx.RING, me.x, me.y, 90, 0xFF88FFCC, 0.4f, ""));
+                    }
                 }
             } catch (Exception ignored) {
             }
         } else {
             game.useSkill(game.heroByPid(myPid), idx, wx, wy);
+        }
+    }
+
+    @Override
+    public void requestRecall() {
+        if (!gameStarted || game == null) return;
+        if (isClientSide()) {
+            sendJson(msg("recall", "v", 1));
+        } else {
+            game.tryRecall(myPid);
         }
     }
 
@@ -306,8 +325,10 @@ public class GameActivity extends Activity implements GameView.Bridge, Net.Liste
             profile.deaths += me.deaths;
         }
         if (game.over) {
-            if (me != null && game.winner == me.team) profile.wins++;
+            boolean won = me != null && game.winner == me.team;
+            if (won) profile.wins++;
             else profile.losses++;
+            profile.applyResult(won);
         }
         profile.matches++;
         profile.saveStats();
@@ -384,6 +405,10 @@ public class GameActivity extends Activity implements GameView.Bridge, Net.Liste
                 if (h != null) game.buyItem(h, o.optInt("i", 0));
                 break;
             }
+            case "recall": {
+                game.tryRecall(findPidByUid(o.optString("uid")));
+                break;
+            }
             case "chat": {
                 Unit h = game.heroByPid(findPidByUid(o.optString("uid")));
                 int pid = findPidByUid(o.optString("uid"));
@@ -442,8 +467,8 @@ public class GameActivity extends Activity implements GameView.Bridge, Net.Liste
     void applySnapshot(JSONObject o) {
         if (!gameStarted) return;
         try {
-            JSONArray us = o.getJSONArray("u");
             synchronized (game.units) {
+            JSONArray us = o.getJSONArray("u");
                 for (int i = 0; i < us.length(); i++) {
                     JSONArray e = us.getJSONArray(i);
                     int id = e.getInt(0);
@@ -459,11 +484,11 @@ public class GameActivity extends Activity implements GameView.Bridge, Net.Liste
                     u.tx = (float) e.getDouble(3);
                     u.ty = (float) e.getDouble(4);
                     u.hp = (float) e.getDouble(5);
-                    u.maxHp = (float) e.getDouble(6);
                     u.dead = e.getInt(7) == 1;
                     if (u.type == Unit.MINION) u.kind = e.getInt(8);
                 }
             }
+            synchronized (game.heroes) {
             JSONArray hs = o.getJSONArray("h");
             for (int i = 0; i < hs.length(); i++) {
                 JSONArray e = hs.getJSONArray(i);
@@ -496,6 +521,12 @@ public class GameActivity extends Activity implements GameView.Bridge, Net.Liste
                 h.invisUntil = (float) e.getDouble(19) > 0 ? game.time + (float) e.getDouble(19) : 0;
                 h.tx = (float) e.getDouble(20);
                 h.ty = (float) e.getDouble(21);
+                if (e.length() > 24) {
+                    h.redBuffT = (float) e.getDouble(22);
+                    h.blueBuffT = (float) e.getDouble(23);
+                    h.recallT = (float) e.getDouble(24);
+                }
+            }
             }
             JSONArray ps = o.getJSONArray("p");
             synchronized (game.projs) {
@@ -569,6 +600,9 @@ public class GameActivity extends Activity implements GameView.Bridge, Net.Liste
                 e.put(h.invisible(game.time) ? Math.max(0, Math.round((h.invisUntil - game.time) * 10) / 10.0) : 0);
                 e.put(Math.round(h.x * 10) / 10.0);
                 e.put(Math.round(h.y * 10) / 10.0);
+                e.put(Math.round(h.redBuffT));
+                e.put(Math.round(h.blueBuffT));
+                e.put(Math.round(h.recallT * 10) / 10.0);
                 hs.put(e);
             }
             o.put("h", hs);
@@ -623,11 +657,20 @@ public class GameActivity extends Activity implements GameView.Bridge, Net.Liste
         });
     }
 
+    Runnable hudRunner = new Runnable() {
+        @Override
+        public void run() {
+            if (hud != null) hud.frame();
+            ui.postDelayed(this, 16);
+        }
+    };
+
     @Override
     protected void onResume() {
         super.onResume();
         ui.postDelayed(snapRunner, 100);
         ui.postDelayed(moveRunner, 100);
+        ui.postDelayed(hudRunner, 16);
     }
 
     Runnable snapRunner = new Runnable() {
@@ -666,6 +709,7 @@ public class GameActivity extends Activity implements GameView.Bridge, Net.Liste
         super.onPause();
         ui.removeCallbacks(snapRunner);
         ui.removeCallbacks(moveRunner);
+        ui.removeCallbacks(hudRunner);
     }
 
     @Override

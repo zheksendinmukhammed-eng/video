@@ -30,6 +30,7 @@ public class Unit {
     public float buffAtkSpd, buffSpd, buffT;
     public float shield, invisUntil, slowUntil, dotT, dotDmg, dotSrcId = -1;
     public float noDmgT;
+    public float redBuffT, blueBuffT, recallT;
     public int difficulty = 1;
 
     public float tx, ty;
@@ -44,8 +45,14 @@ public class Unit {
             case 3: buffAtkSpd += 0.20f; break;
             case 4: maxHp += 150; hp += 150; atk += 15; break;
             case 5: atk += 50; maxHp += 200; hp += 200; break;
+            case 6: atk += 25; buffAtkSpd += 0.10f; break;
+            case 7: maxHp += 250; hp += 250; maxMana += 150; mana += 150; break;
+            case 8: speed += 25; maxHp += 150; hp += 150; break;
+            case 9: atk += 40; maxHp += 300; hp += 300; break;
         }
     }
+
+    public float effAtk() { return redBuffT > 0 ? atk * 1.25f : atk; }
 
     public boolean invisible(float now) { return now < invisUntil; }
 }

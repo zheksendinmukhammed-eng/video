@@ -121,7 +121,8 @@ public class MainActivity extends Activity {
         heroLabel.setPadding(0, 20, 0, 6);
         root.addView(heroLabel);
         LinearLayout heroRow = new LinearLayout(this);
-        for (int i = 0; i < 4; i++) {
+        LinearLayout heroRow2 = new LinearLayout(this);
+        for (int i = 0; i < 8; i++) {
             int h = i;
             Button bt = btn(C.HERO_NAMES[i]);
             bt.setTextSize(11);
@@ -130,9 +131,10 @@ public class MainActivity extends Activity {
                 refreshHeader();
             });
             bt.setId(300 + h);
-            heroRow.addView(bt);
+            (i < 4 ? heroRow : heroRow2).addView(bt);
         }
         root.addView(heroRow);
+        root.addView(heroRow2);
 
         root.addView(btn2("ИГРАТЬ ПРОТИВ ИИ", 0xFF2A4D8F, v ->
                 launch(new Intent(this, GameActivity.class)
@@ -193,7 +195,7 @@ public class MainActivity extends Activity {
     }
 
     void refreshHeader() {
-        header.setText("Ник: " + profile.nick + "    ID: " + profile.uid + "\nВыбрано: " + chosenMode + "x" + chosenMode + ", " +
+        header.setText("Ник: " + profile.nick + "    ID: " + profile.uid + "    Ранг: " + C.rankName(profile.rating) + " (" + profile.rating + ")\nВыбрано: " + chosenMode + "x" + chosenMode + ", " +
                 (chosenDiff == 2 ? "сложные" : chosenDiff == 1 ? "средние" : "лёгкие") + " боты, герой: " + C.HERO_NAMES[chosenHero]);
         statsView.setText("Матчи: " + profile.matches + "   Победы: " + profile.wins + "   Поражения: " + profile.losses +
                 "   Убийства: " + profile.kills + "   Смерти: " + profile.deaths);
@@ -207,7 +209,7 @@ public class MainActivity extends Activity {
             Button bt = findViewById(200 + d);
             if (bt != null) bt.setTextColor(d == chosenDiff ? 0xFFFFC93B : 0xFFE8ECF2);
         }
-        for (int h = 0; h < 4; h++) {
+        for (int h = 0; h < 8; h++) {
             Button bt = findViewById(300 + h);
             if (bt != null) bt.setTextColor(h == chosenHero ? 0xFFFFC93B : 0xFFE8ECF2);
         }
@@ -333,7 +335,9 @@ public class MainActivity extends Activity {
                         "• 3 круглые кнопки — способности героя\n" +
                         "• МАГАЗИН — покупка предметов за золото\n" +
                         "• ЧАТ — сообщения и консоль\n\n" +
-                        "ЗОЛОТО и ОПЫТ: убивайте крипов, монстров, героев и башни.\n\n" +
+                        "ЗОЛОТО и ОПЫТ: убивайте крипов, монстров, героев и башни.\n" +
+                        "КРАСНЫЙ бафф (+25% атаки) и СИНИЙ бафф (мана, быстрые скиллы) — за убийство особых монстров в лесу.\n" +
+                        "Кнопка БАЗА — возврат на фонтан (3 сек, лечит полностью). У базы быстрый реген.\n\n" +
                         "МУЛЬТИПЛЕЕР:\n" +
                         "• Один создаёт игру (хост), второй подключается по IP или через поиск в Wi-Fi\n" +
                         "• Играйте вместе против ботов или друг против друга\n" +

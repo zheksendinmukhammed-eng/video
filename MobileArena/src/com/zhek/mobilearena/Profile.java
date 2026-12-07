@@ -17,6 +17,7 @@ public class Profile {
     public String nick;
     public String uid;
     public int wins, losses, kills, deaths, matches;
+    public int rating = 1000;
 
     public static class Friend {
         public String nick, uid, ip;
@@ -40,6 +41,11 @@ public class Profile {
         kills = prefs.getInt("kills", 0);
         deaths = prefs.getInt("deaths", 0);
         matches = prefs.getInt("matches", 0);
+        rating = prefs.getInt("rating", 1000);
+    }
+
+    public void applyResult(boolean won) {
+        rating = Math.max(0, rating + (won ? 25 : -18));
     }
 
     public void setNick(String n) {
@@ -49,7 +55,7 @@ public class Profile {
 
     public void saveStats() {
         prefs.edit().putInt("wins", wins).putInt("losses", losses).putInt("kills", kills)
-                .putInt("deaths", deaths).putInt("matches", matches).apply();
+                .putInt("deaths", deaths).putInt("matches", matches).putInt("rating", rating).apply();
     }
 
     public List<Friend> friends() {
