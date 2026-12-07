@@ -41,6 +41,24 @@ public class BotAI {
             return;
         }
 
+        Unit allyFight = assistAlly(g, u);
+        if (allyFight != null) {
+            engage(g, u, allyFight);
+            return;
+        }
+
+        if (g.time > 720 && hpFrac > 0.5f && enemyBase != null) {
+            Unit tgt = bestFarmTarget(g, u);
+            if (tgt == null) tgt = nearestStructure(g, u, u.team == 0 ? 1 : 0, 2000);
+            u.targetId = tgt != null ? tgt.id : -1;
+            if (tgt != null && g.dist(u, tgt) > u.atkRange) setState(u, tgt.x, tgt.y, -1);
+            else if (tgt == null) setState(u, enemyBase.x, enemyBase.y, -1);
+            else setState(u, u.x, u.y, -1);
+            trySkills(g, u, tgt, nearestEnemyHero);
+            autoBuy(g, u);
+            return;
+        }
+
         if (threat != null && hpFrac > 0.45f) {
             engage(g, u, threat);
             return;
@@ -180,6 +198,24 @@ public class BotAI {
             if (e.dead || e.type != Unit.CAMP) continue;
             float d = g.dist(u, e);
             if (d < range && d < bd) { bd = d; best = e; }
+        }
+        return best;
+    }
+
+    static Unit assistAlly(Game g, Unit u) {
+        Unit best = null;
+        float bd = 1e9f;
+        for (Unit ally : g.heroes) {
+            if (ally == u || ally.dead || ally.team != u.team) continue;
+            for (Unit enemy : g.heroes) {
+                if (enemy.dead || enemy.team == u.team || enemy.invisible(g.time)) continue;
+                if (g.dist(ally, enemy) > 400) continue;
+                float d = g.dist(u, enemy);
+                if (d < 1300 && d < bd) {
+                    bd = d;
+                    best = enemy;
+                }
+            }
         }
         return best;
     }

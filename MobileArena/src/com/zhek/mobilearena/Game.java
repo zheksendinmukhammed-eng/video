@@ -12,7 +12,8 @@ public class Game {
         {{360, 3640}, {3580, 3640}, {3640, 3580}, {3640, 360}}
     };
     public static final float[] LANE_LEN = new float[3];
-    public static final float[][] CAMP_POS = {{1300, 2700}, {2700, 1300}, {1200, 1200}, {2800, 2800}};
+    public static final float[][] CAMP_POS = {{1300, 2700}, {2700, 1300}, {1000, 1000}, {3000, 3000}};
+    public static final int[] CAMP_KIND = {0, 0, C.BUFF_RED, C.BUFF_BLUE};
 
     public List<Unit> units = new ArrayList<>();
     public List<Proj> projs = new ArrayList<>();
@@ -131,7 +132,7 @@ public class Game {
             spawnTower(t, bt[0], bt[1]);
             spawnBase(t, bp[0], bp[1]);
         }
-        for (int i = 0; i < CAMP_POS.length; i++) spawnCamp(CAMP_POS[i][0], CAMP_POS[i][1]);
+        for (int i = 0; i < CAMP_POS.length; i++) spawnCamp(CAMP_POS[i][0], CAMP_POS[i][1], CAMP_KIND[i]);
     }
 
     public Unit spawnHero(int heroType, int team, int pid, String nick, boolean bot) {
@@ -155,6 +156,14 @@ public class Game {
                 u.maxHp = 1100; u.atk = 85; u.atkRange = 300; u.atkCd = 1.15f; u.speed = 225; u.maxMana = 650; break;
             case C.HERO_MARKSMAN:
                 u.maxHp = 1150; u.atk = 105; u.atkRange = 320; u.atkCd = 0.95f; u.speed = 230; u.maxMana = 420; break;
+            case C.HERO_EXECUTIONER:
+                u.maxHp = 1500; u.atk = 108; u.atkRange = 120; u.atkCd = 1.05f; u.speed = 230; u.maxMana = 420; break;
+            case C.HERO_STORMPRIEST:
+                u.maxHp = 1050; u.atk = 90; u.atkRange = 310; u.atkCd = 1.1f; u.speed = 228; u.maxMana = 680; break;
+            case C.HERO_HUNTRESS:
+                u.maxHp = 1100; u.atk = 112; u.atkRange = 330; u.atkCd = 0.9f; u.speed = 235; u.maxMana = 400; break;
+            case C.HERO_CHAOSBLADE:
+                u.maxHp = 1220; u.atk = 120; u.atkRange = 135; u.atkCd = 0.88f; u.speed = 252; u.maxMana = 450; break;
             default:
                 u.maxHp = 1250; u.atk = 115; u.atkRange = 130; u.atkCd = 0.9f; u.speed = 250; u.maxMana = 460; break;
         }
@@ -191,12 +200,13 @@ public class Game {
         units.add(u);
     }
 
-    public void spawnCamp(float x, float y) {
+    public void spawnCamp(float x, float y, int kind) {
         Unit u = new Unit();
         u.id = nextId++;
         u.type = Unit.CAMP;
         u.team = C.TEAM_NEUTRAL;
         u.x = x; u.y = y; u.r = 55;
+        u.kind = kind;
         u.maxHp = 700; u.hp = 700;
         u.atk = 50; u.atkRange = 90; u.atkCd = 1.2f; u.speed = 0;
         units.add(u);
@@ -271,15 +281,39 @@ public class Game {
     }
 
     void regen(Unit u, float dt) {
+        Unit base = findBase(u.team);
+        if (base != null && dist(u, base) < 400) {
+            u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.10f * dt);
+            u.mana = Math.min(u.maxMana, u.mana + u.maxMana * 0.15f * dt);
+            u.noDmgT = 5;
+            return;
+        }
         u.noDmgT += dt;
         if (u.noDmgT > 4) u.hp = Math.min(u.maxHp, u.hp + 12 * dt);
-        u.mana = Math.min(u.maxMana, u.mana + 9 * dt);
+        u.mana = Math.min(u.maxMana, u.mana + (u.blueBuffT > 0 ? 20 : 9) * dt);
     }
 
     void updateBuffs(Unit u, float dt) {
         if (u.buffT > 0) {
             u.buffT -= dt;
             if (u.buffT <= 0) { u.buffAtkSpd = 0; u.buffSpd = 0; }
+        }
+        if (u.redBuffT > 0) u.redBuffT -= dt;
+        if (u.blueBuffT > 0) u.blueBuffT -= dt;
+        if (u.recallT > 0) {
+            boolean moving = u.moveX != 0 || u.moveY != 0;
+            if (moving || u.combatT > 0) {
+                u.recallT = 0;
+            } else {
+                u.recallT -= dt;
+                if (u.recallT <= 0) {
+                    float[] bp = u.team == 0 ? new float[]{360, 3640} : new float[]{3640, 360};
+                    u.x = bp[0]; u.y = bp[1];
+                    u.hp = u.maxHp;
+                    u.mana = u.maxMana;
+                    fxs.add(new Fx(Fx.RING, u.x, u.y, 140, 0xFF88FFCC, 0.6f, ""));
+                }
+            }
         }
         if (u.dotT > 0) {
             u.dotT -= dt;
@@ -422,12 +456,13 @@ public class Game {
             return;
         }
         u.cdLeft = u.atkCd / (1 + u.buffAtkSpd);
+        float dmg = u.isHero ? u.effAtk() : u.atk;
         if (u.atkRange > 200 || u.type == Unit.TOWER || u.type == Unit.BASE || (u.type == Unit.MINION && u.kind == 1)) {
-            projs.add(new Proj(u.x, u.y, target.x, target.y, 820, u.atk, u.id, u.team, 1200, u.isHero ? 1 : 0));
+            projs.add(new Proj(u.x, u.y, target.x, target.y, 820, dmg, u.id, u.team, 1200, u.isHero ? 1 : 0));
             Proj p = projs.get(projs.size() - 1);
             p.targetId = target.id;
         } else {
-            dealDamage(u, target, u.atk);
+            dealDamage(u, target, dmg);
         }
     }
 
@@ -512,6 +547,11 @@ public class Game {
                 break;
             case Unit.CAMP:
                 victim.respawn = 60;
+                if (killer != null && killer.isHero && victim.kind != C.BUFF_NONE) {
+                    if (victim.kind == C.BUFF_RED) killer.redBuffT = C.BUFF_TIME;
+                    else killer.blueBuffT = C.BUFF_TIME;
+                    log(killer.nick + " получил " + (victim.kind == C.BUFF_RED ? "КРАСНЫЙ бафф" : "СИНИЙ бафф"));
+                }
                 break;
             case Unit.TOWER:
                 grantTeamGold(victim.team == 0 ? 1 : 0, 150);
@@ -614,44 +654,46 @@ public class Game {
         if (u.skillCd[idx] > 0 || u.mana < skillCost(u.heroType, idx)) return;
         float lvl = u.level;
         u.mana -= skillCost(u.heroType, idx);
-        switch (u.heroType) {
+        float cdMul = u.blueBuffT > 0 ? 0.8f : 1f;
+        int mech = u.heroType >= 4 ? u.heroType - 4 : u.heroType;
+        switch (mech) {
             case C.HERO_WARRIOR:
                 if (idx == 0) {
                     dash(u, txp, typ, 480);
                     aoeDamage(u, u.x, u.y, 170, 130 + 30 * lvl);
-                    fxs.add(new Fx(Fx.BLAST, u.x, u.y, 170, 0xFF6FA8FF, 0.35f, ""));
-                    u.skillCd[0] = 6;
+                    fxs.add(new Fx(Fx.BLAST, u.x, u.y, 170, C.HERO_COLORS[u.heroType], 0.35f, ""));
+                    u.skillCd[0] = 6 * cdMul;
                 } else if (idx == 1) {
                     aoeDamage(u, u.x, u.y, 270, 160 + 40 * lvl);
-                    fxs.add(new Fx(Fx.BLAST, u.x, u.y, 270, 0xFF6FA8FF, 0.45f, ""));
-                    u.skillCd[1] = 8;
+                    fxs.add(new Fx(Fx.BLAST, u.x, u.y, 270, C.HERO_COLORS[u.heroType], 0.45f, ""));
+                    u.skillCd[1] = 8 * cdMul;
                 } else {
                     u.shield = 220 + 60 * lvl;
                     u.buffSpd = 0.30f; u.buffT = 3;
                     fxs.add(new Fx(Fx.RING, u.x, u.y, 120, 0xFFFFD34D, 0.6f, ""));
-                    u.skillCd[2] = 14;
+                    u.skillCd[2] = 14 * cdMul;
                 }
                 break;
             case C.HERO_MAGE:
                 if (idx == 0) {
                     projs.add(new Proj(u.x, u.y, txp, typ, 900, 190 + 45 * lvl, u.id, u.team, 950, 2));
-                    u.skillCd[0] = 5;
+                    u.skillCd[0] = 5 * cdMul;
                 } else if (idx == 1) {
                     aoeDamage(u, txp, typ, 260, 230 + 50 * lvl);
                     slowArea(txp, typ, 260);
-                    fxs.add(new Fx(Fx.BLAST, txp, typ, 260, 0xFFB26FFF, 0.5f, ""));
-                    u.skillCd[1] = 9;
+                    fxs.add(new Fx(Fx.BLAST, txp, typ, 260, C.HERO_COLORS[u.heroType], 0.5f, ""));
+                    u.skillCd[1] = 9 * cdMul;
                 } else {
                     dash(u, txp, typ, 600);
-                    fxs.add(new Fx(Fx.RING, u.x, u.y, 100, 0xFFB26FFF, 0.4f, ""));
-                    u.skillCd[2] = 12;
+                    fxs.add(new Fx(Fx.RING, u.x, u.y, 100, C.HERO_COLORS[u.heroType], 0.4f, ""));
+                    u.skillCd[2] = 12 * cdMul;
                 }
                 break;
             case C.HERO_MARKSMAN:
                 if (idx == 0) {
                     u.buffAtkSpd += 0.6f; u.buffT = 5;
-                    fxs.add(new Fx(Fx.RING, u.x, u.y, 90, 0xFFFF8A3D, 0.5f, ""));
-                    u.skillCd[0] = 10;
+                    fxs.add(new Fx(Fx.RING, u.x, u.y, 90, C.HERO_COLORS[u.heroType], 0.5f, ""));
+                    u.skillCd[0] = 10 * cdMul;
                 } else if (idx == 1) {
                     float base = (float) Math.atan2(typ - u.y, txp - u.x);
                     for (int i = -2; i <= 2; i++) {
@@ -659,10 +701,10 @@ public class Game {
                         Proj p = new Proj(u.x, u.y, u.x + (float) Math.cos(ang) * 100, u.y + (float) Math.sin(ang) * 100, 880, 110 + 25 * lvl, u.id, u.team, 800, 3);
                         projs.add(p);
                     }
-                    u.skillCd[1] = 8;
+                    u.skillCd[1] = 8 * cdMul;
                 } else {
                     dash(u, txp, typ, 450);
-                    u.skillCd[2] = 10;
+                    u.skillCd[2] = 10 * cdMul;
                 }
                 break;
             default:
@@ -672,21 +714,21 @@ public class Game {
                         u.x = best.x + (u.x < best.x ? -70 : 70);
                         u.y = best.y + (u.y < best.y ? -70 : 70);
                         dealDamage(u, best, 160 + 40 * lvl);
-                        fxs.add(new Fx(Fx.BLAST, best.x, best.y, 140, 0xFF4DE1C1, 0.4f, ""));
+                        fxs.add(new Fx(Fx.BLAST, best.x, best.y, 140, C.HERO_COLORS[u.heroType], 0.4f, ""));
                     } else {
                         dash(u, txp, typ, 600);
                     }
-                    u.skillCd[0] = 9;
+                    u.skillCd[0] = 9 * cdMul;
                 } else if (idx == 1) {
                     aoeDamage(u, u.x, u.y, 310, 130 + 35 * lvl);
                     poisonArea(u, 310);
-                    fxs.add(new Fx(Fx.BLAST, u.x, u.y, 310, 0xFF4DE1C1, 0.5f, ""));
-                    u.skillCd[1] = 8;
+                    fxs.add(new Fx(Fx.BLAST, u.x, u.y, 310, C.HERO_COLORS[u.heroType], 0.5f, ""));
+                    u.skillCd[1] = 8 * cdMul;
                 } else {
                     u.invisUntil = time + 4;
                     u.buffSpd += 0.4f; u.buffT = 4;
                     fxs.add(new Fx(Fx.RING, u.x, u.y, 110, 0xFF88FFAA, 0.5f, ""));
-                    u.skillCd[2] = 16;
+                    u.skillCd[2] = 16 * cdMul;
                 }
                 break;
         }
@@ -694,6 +736,13 @@ public class Game {
 
     int skillCost(int heroType, int idx) {
         return 40 + idx * 20;
+    }
+
+    public boolean tryRecall(int pid) {
+        Unit h = heroByPid(pid);
+        if (h == null || h.dead || h.recallT > 0) return false;
+        h.recallT = 3;
+        return true;
     }
 
     void dash(Unit u, float txp, float typ, float maxDist) {
