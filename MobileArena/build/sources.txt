@@ -1,0 +1,14 @@
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/C.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/HUDView.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/Game.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/MainActivity.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/Unit.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/SoundUtil.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/GameGL.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/Profile.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/Fx.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/GameActivity.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/BotAI.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/Proj.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/src/com/zhek/mobilearena/Net.java
+/workspace/github__zheksendinmukhammed-eng__video/MobileArena/build/gen/com/zhek/mobilearena/R.java
