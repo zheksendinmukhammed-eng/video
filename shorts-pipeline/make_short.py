@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 try:
@@ -22,11 +23,24 @@ try:
 except ImportError:
     sys.exit("edge-tts is not installed. Run: pip install edge-tts")
 
-VOICE = os.environ.get("SHORTS_VOICE", "ru-RU-SvetlanaNeural")
-RATE = os.environ.get("SHORTS_RATE", "+8%")
+VOICE_CHAIN = [
+    v.strip()
+    for v in os.environ.get(
+        "SHORTS_VOICE", "ru-RU-DmitryNeural,ru-RU-SvetlanaNeural"
+    ).split(",")
+    if v.strip()
+]
+RATE = os.environ.get("SHORTS_RATE", "+12%")
+PITCH = os.environ.get("SHORTS_PITCH", "-2Hz")
 W, H, FPS = 1080, 1920, 30
-BG_C0 = os.environ.get("SHORTS_BG_C0", "0x0b1020")
-BG_C1 = os.environ.get("SHORTS_BG_C1", "0x2b3a67")
+BG_COLORS = [
+    os.environ.get("SHORTS_BG_C0", "0x0b1020"),
+    os.environ.get("SHORTS_BG_C1", "0x2b3a67"),
+    os.environ.get("SHORTS_BG_C2", "0x0f2027"),
+    os.environ.get("SHORTS_BG_C3", "0x3a1c4f"),
+    os.environ.get("SHORTS_BG_C4", "0x1b3a4b"),
+]
+BG_SPEED = os.environ.get("SHORTS_BG_SPEED", "0.02")
 FONTS_DIR = Path(__file__).resolve().parent / "fonts"
 FONT_FILE = FONTS_DIR / "DejaVuSans-Bold.ttf"
 FONT_SIZE = int(os.environ.get("SHORTS_FONT_SIZE", "58"))
@@ -48,11 +62,11 @@ def find_ffmpeg() -> str:
     sys.exit("ffmpeg not found. Run: pkg install ffmpeg  (Termux)")
 
 
-async def tts_to_audio_and_cues(
-    text: str, audio_path: Path, cues_path: Path
+async def tts_one_attempt(
+    text: str, voice: str, audio_path: Path
 ) -> list[tuple[float, float, str]]:
     communicate = edge_tts.Communicate(
-        text, VOICE, rate=RATE, boundary="WordBoundary"
+        text, voice, rate=RATE, pitch=PITCH, boundary="WordBoundary"
     )
     words = []
     with open(audio_path, "wb") as f:
@@ -64,8 +78,11 @@ async def tts_to_audio_and_cues(
                     (chunk["offset"] / 1e7, chunk["duration"] / 1e7, chunk["text"])
                 )
     if not words:
-        sys.exit("TTS returned no audio. Try again, another voice, or another network.")
+        raise RuntimeError(f"voice {voice}: no audio")
+    return words
 
+
+def words_to_cues(words: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
     cues = []
     start, end, buf = words[0][0], 0.0, ""
     for w_start, w_dur, w_text in words:
@@ -77,6 +94,10 @@ async def tts_to_audio_and_cues(
     if buf:
         cues.append((start, end + 0.4, buf))
 
+    return cues
+
+
+def write_srt(cues_path: Path, cues: list[tuple[float, float, str]]) -> None:
     def fmt(t: float) -> str:
         ms = int(t * 1000)
         h, ms = divmod(ms, 3600000)
@@ -91,7 +112,6 @@ async def tts_to_audio_and_cues(
         ),
         encoding="utf-8",
     )
-    return cues
 
 
 def build_video(
@@ -107,12 +127,26 @@ def build_video(
             f":fontsize={FONT_SIZE}:x=(w-text_w)/2:y=h-{int(H * 0.24)}"
             f":enable='between(t,{start:.3f},{end:.3f})'"
         )
+    bg = (
+        f"gradients=s={W}x{H}:nb_colors=5"
+        f":c0={BG_COLORS[0]}:c1={BG_COLORS[1]}:c2={BG_COLORS[2]}"
+        f":c3={BG_COLORS[3]}:c4={BG_COLORS[4]}"
+        f":speed={BG_SPEED}:x0={int(W * 0.1)}:y0=0:x1={int(W * 0.9)}:y1={H}"
+        f":r={FPS}:d={duration:.2f}"
+    )
+    motion = (
+        f"zoompan=z='min(1.0+0.00035*in,1.15)':d=1"
+        f":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+        f":s={W}x{H}:fps={FPS}"
+    )
+    texture = "noise=alls=6:allf=t+u,vignette=PI/4.5"
+    pre_filters = f"{motion},{texture},"
     cmd = [
         ffmpeg, "-y",
         "-f", "lavfi",
-        "-i", f"gradients=s={W}x{H}:c0={BG_C0}:c1={BG_C1}:speed=0.015:r={FPS}:d={duration:.2f}",
+        "-i", bg,
         "-i", str(audio),
-        "-vf", ",".join(filters),
+        "-vf", pre_filters + ",".join(filters),
         "-shortest",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-pix_fmt", "yuv420p",
@@ -161,14 +195,29 @@ async def main() -> None:
     cues_path = tmp_dir / f"{stem}.srt"
     out = out_dir / f"{stem}.mp4"
 
-    print(f"[1/3] TTS voice={VOICE} rate={RATE} ...")
-    cues = await tts_to_audio_and_cues(text, audio, cues_path)
+    print(f"[1/3] TTS chain={VOICE_CHAIN} rate={RATE} pitch={PITCH} ...")
+    cues = None
+    for attempt in range(1, 5):
+        voice = VOICE_CHAIN[(attempt - 1) % len(VOICE_CHAIN)]
+        try:
+            cues = words_to_cues(await tts_one_attempt(text, voice, audio))
+            break
+        except Exception as error:
+            if attempt == 4:
+                sys.exit(
+                    "TTS failed 4 times. Wait 10-15 minutes, switch network "
+                    "(Wi-Fi <-> mobile data), or set SHORTS_VOICE to another voice."
+                    f"\nLast error: {error}"
+                )
+            print(f"      attempt {attempt} ({voice}) failed: {error}; retry in 15s...")
+            time.sleep(15)
     print(f"      audio: {audio.stat().st_size} bytes, cues: {len(cues)}")
 
     ffmpeg = find_ffmpeg()
     duration = probe_duration(ffmpeg, audio) + 0.5
     print(f"[2/3] Building video ({duration:.1f}s) ...")
     build_video(ffmpeg, audio, cues, tmp_dir, out, duration)
+    write_srt(cues_path, cues)
 
     print(f"[3/3] Done: {out} ({out.stat().st_size // 1024} KB)")
 
