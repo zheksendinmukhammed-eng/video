@@ -42,8 +42,35 @@ VOICE_CHAIN = [
     ).split(",")
     if v.strip()
 ]
-RATE = os.environ.get("SHORTS_RATE", "+12%")
+RATE = os.environ.get("SHORTS_RATE", "+10%")
 PITCH = os.environ.get("SHORTS_PITCH", "-2Hz")
+
+
+def scene_mood(text: str) -> tuple[str, str]:
+    """Subtle per-scene delivery changes for more emotional narration."""
+    if text.rstrip().endswith("!"):
+        return "+18%", "-4Hz"  # intense
+    if "?" in text:
+        return "+4%", "+3Hz"  # curious, softer
+    if "..." in text:
+        return "-6%", "-4Hz"  # slow, heavy
+    return "+10%", "-2Hz"  # neutral
+
+
+def pick_voice() -> str:
+    """Probe voices once; the first that answers narrates the whole video."""
+    probe_path = Path(".tmp") / "voice_probe.mp3"
+    probe_path.parent.mkdir(exist_ok=True)
+    for voice in VOICE_CHAIN:
+        try:
+            asyncio.run(tts_once("Проверка голоса.", voice, probe_path, RATE, PITCH))
+            return voice
+        except Exception as error:  # noqa: BLE001
+            print(f"      voice {voice} unavailable: {error}")
+            time.sleep(5)
+    sys.exit("No TTS voice available. Try again in 10-15 minutes.")
+
+
 W, H, FPS = 1080, 1920, 30
 FONT_FILE = Path(__file__).resolve().parent / "fonts" / "DejaVuSans-Bold.ttf"
 FONT_SIZE = int(os.environ.get("SHORTS_FONT_SIZE", "58"))
@@ -79,10 +106,10 @@ def download(url: str, dst: Path) -> None:
         f.write(r.read())
 
 
-async def tts_once(text: str, voice: str, audio_path: Path):
+async def tts_once(text: str, voice: str, audio_path: Path, rate: str, pitch: str):
     words = []
     communicate = edge_tts.Communicate(
-        text, voice, rate=RATE, pitch=PITCH, boundary="WordBoundary"
+        text, voice, rate=rate, pitch=pitch, boundary="WordBoundary"
     )
     with open(audio_path, "wb") as f:
         async for chunk in communicate.stream():
@@ -97,17 +124,17 @@ async def tts_once(text: str, voice: str, audio_path: Path):
     return words
 
 
-def tts_scene(text: str, audio_path: Path):
+def tts_scene(text: str, audio_path: Path, voice: str):
+    rate, pitch = scene_mood(text)
     last_error = None
-    for voice in VOICE_CHAIN:
-        for _attempt in range(2):
-            try:
-                return asyncio.run(tts_once(text, voice, audio_path))
-            except Exception as error:  # noqa: BLE001
-                last_error = error
-                print(f"      TTS ({voice}) failed: {error}; retry in 8s...")
-                time.sleep(8)
-    raise RuntimeError(f"TTS failed for all voices: {last_error}")
+    for _attempt in range(3):
+        try:
+            return asyncio.run(tts_once(text, voice, audio_path, rate, pitch))
+        except Exception as error:  # noqa: BLE001
+            last_error = error
+            print(f"      TTS failed: {error}; retry in 8s...")
+            time.sleep(8)
+    raise RuntimeError(f"TTS failed: {last_error}")
 
 
 def words_to_cues(words):
@@ -278,12 +305,15 @@ def main() -> None:
 
     ffmpeg = find_ffmpeg()
 
+    narrator = pick_voice()
+    print(f"[voice] narrator: {narrator}")
+
     clips = []
     offset = 0.0
     for i, text in enumerate(scenes):
         print(f"[scene {i + 1}/{len(scenes)}] {text[:50]}...")
         audio = assets_dir / f"scene_{i:02d}.mp3"
-        words = tts_scene(text, audio)
+        words = tts_scene(text, audio, narrator)
         cues = words_to_cues(words)
         speech = probe_duration(ffmpeg, audio)
         duration = speech + PAD_TAIL
