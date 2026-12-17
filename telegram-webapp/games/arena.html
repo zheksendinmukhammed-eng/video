@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Арена Легенд</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0b0e1a;font-family:-apple-system,'Segoe UI',Roboto,sans-serif}
+  #cv{position:fixed;inset:0;touch-action:none}
+  .hud{position:fixed;inset:0;pointer-events:none}
+  .hpwrap{position:absolute;top:10px;left:12px;right:12px;display:flex;align-items:center;gap:10px}
+  .avatar{width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#3b7bff,#9b59b6);
+          display:flex;align-items:center;justify-content:center;font-size:22px;border:2px solid #f7d774}
+  .bars{flex:1}
+  .bar{height:14px;background:#0009;border-radius:8px;overflow:hidden;border:1px solid #ffffff22}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,#2ecc71,#1a9c55);width:100%;transition:width .15s}
+  .mana i{background:linear-gradient(90deg,#3b7bff,#2456c9)}
+  .mana{height:8px;margin-top:4px}
+  .stats{color:#e8ecff;font-size:12px;text-shadow:0 1px 2px #000;margin-top:3px}
+  .score{position:absolute;top:64px;left:12px;color:#f7d774;font-size:13px;font-weight:700;text-shadow:0 1px 2px #000}
+  .skills{position:absolute;right:14px;bottom:18px;display:flex;gap:10px;pointer-events:auto}
+  .sk{width:58px;height:58px;border-radius:50%;background:#141a2ecc;border:2px solid #232c4d;color:#e8ecff;
+      display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:20px;position:relative;backdrop-filter:blur(4px)}
+  .sk small{font-size:9px;color:#8a93c4;margin-top:1px}
+  .sk.cd::after{content:'';position:absolute;inset:0;border-radius:50%;background:conic-gradient(#000a var(--cd,0%),transparent 0)}
+  .stick{position:absolute;left:24px;bottom:24px;width:110px;height:110px;border-radius:50%;
+         background:#141a2e55;border:2px solid #232c4d99;pointer-events:auto;touch-action:none}
+  .knob{position:absolute;left:50%;top:50%;width:46px;height:46px;border-radius:50%;
+        background:#3b7bffaa;border:2px solid #6fa8ff;transform:translate(-50%,-50%)}
+  .banner{position:fixed;inset:0;background:#0b0e1add;display:none;align-items:center;justify-content:center;
+          flex-direction:column;text-align:center;z-index:10;padding:20px}
+  .banner h1{font-size:34px;font-weight:900;margin-bottom:8px}
+  .banner p{color:#8a93c4;font-size:14px;line-height:1.7;margin-bottom:18px}
+  .btn{pointer-events:auto;background:linear-gradient(90deg,#2ecc71,#1a9c55);color:#fff;font-size:16px;font-weight:700;
+       border:none;border-radius:14px;padding:14px 34px}
+  .btn.gray{background:#141a2e;border:1px solid #232c4d;color:#e8ecff;margin-top:10px}
+  .win{color:#f7d774}.lose{color:#ff6a5a}
+  #tip{position:absolute;bottom:150px;left:0;right:0;text-align:center;color:#8a93c4;font-size:12px;text-shadow:0 1px 2px #000}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div class="hud">
+  <div class="hpwrap">
+    <div class="avatar">🛡️</div>
+    <div class="bars">
+      <div class="bar"><i id="hp"></i></div>
+      <div class="bar mana"><i id="mp"></i></div>
+      <div class="stats" id="stats">Ур. 1 · Атака 22</div>
+    </div>
+  </div>
+  <div class="score" id="score">Счёт: 0 · Волна 1</div>
+  <div id="tip">Джойстик слева — движение. Врагов бьёшь автоматически.</div>
+  <div class="skills">
+    <div class="sk" id="sk0">💥<small>Взрыв</small></div>
+    <div class="sk" id="sk1">💨<small>Рывок</small></div>
+    <div class="sk" id="sk2">✨<small>Щит</small></div>
+  </div>
+  <div class="stick" id="stick"><div class="knob" id="knob"></div></div>
+</div>
+<div class="banner" id="banner">
+  <h1 id="btitle" class="win">ПОБЕДА!</h1>
+  <p id="btext"></p>
+  <button class="btn" onclick="restart()">Ещё раз</button>
+  <button class="btn gray" onclick="toHub()">В меню</button>
+</div>
+<script>
+try{const wa=window.Telegram&&Telegram.WebApp;if(wa){wa.ready();wa.expand();wa.setBackgroundColor('#0b0e1a');
+  wa.BackButton.show();wa.BackButton.onClick(()=>location.href='../index.html');}}catch(e){}
+function haptic(t){try{Telegram.WebApp.HapticFeedback.impactOccurred(t)}catch(e){}}
+function toHub(){location.href='../index.html'}
+
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+let W,H,DPR=Math.min(2,window.devicePixelRatio||1);
+function resize(){W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;cv.style.width=W+'px';cv.style.height=H+'px';ctx.setTransform(DPR,0,0,DPR,0,0);}
+resize();addEventListener('resize',resize);
+
+const WW=1400,WH=1800;
+const BASE={x:WW/2,y:150,hp:800,maxhp:800};
+const TOWERS=[{x:WW/2-260,y:520,hp:350,maxhp:350,cd:0},{x:WW/2+260,y:520,hp:350,maxhp:350,cd:0}];
+let P,E,PROJ,FX,wave,waveT,spawnT,score,over,win,time,idn=1;
+
+function restart(){
+  P={x:WW/2,y:WH-250,r:16,hp:120,maxhp:120,mp:60,maxmp:60,lv:1,xp:0,dmg:22,atkcd:0,dashcd:0,blastcd:0,shieldcd:0,shield:0,inv:0,face:0};
+  E=[];PROJ=[];FX=[];wave=1;waveT=3;spawnT=0;score=0;over=false;win=false;time=0;idn=1;
+  document.getElementById('banner').style.display='none';
+  document.getElementById('tip').style.display='block';
+  setTimeout(()=>{document.getElementById('tip').style.display='none'},4000);
+  requestAnimationFrame(loop);
+}
+
+let joy={active:false,id:-1,ox:0,oy:0,dx:0,dy:0};
+const stick=document.getElementById('stick'),knob=document.getElementById('knob');
+function setKnob(dx,dy){knob.style.left=(50+dx*32)+'%';knob.style.top=(50+dy*32)+'%';}
+stick.addEventListener('touchstart',e=>{const t=e.changedTouches[0];joy.active=true;joy.id=t.identifier;
+  const r=stick.getBoundingClientRect();joy.ox=r.left+r.width/2;joy.oy=r.top+r.height/2;e.preventDefault();},{passive:false});
+addEventListener('touchmove',e=>{if(!joy.active)return;for(const t of e.changedTouches){if(t.identifier!==joy.id)continue;
+  let dx=t.clientX-joy.ox,dy=t.clientY-joy.oy;const d=Math.hypot(dx,dy),m=44;
+  if(d>m){dx*=m/d;dy*=m/d}joy.dx=dx/m;joy.dy=dy/m;setKnob(dx/m,dy/m);}},{passive:false});
+addEventListener('touchend',e=>{for(const t of e.changedTouches){if(t.identifier===joy.id){joy.active=false;joy.dx=joy.dy=0;setKnob(0,0);}}});
+
+document.getElementById('sk0').addEventListener('touchstart',e=>{e.preventDefault();cast(0)},{passive:false});
+document.getElementById('sk1').addEventListener('touchstart',e=>{e.preventDefault();cast(1)},{passive:false});
+document.getElementById('sk2').addEventListener('touchstart',e=>{e.preventDefault();cast(2)},{passive:false});
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='q')cast(0);if(k==='e')cast(1);if(k==='r')cast(2);
+});
+let keys={};
+addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+function cast(i){
+  if(over||!P)return;
+  if(i===0&&P.blastcd<=0&&P.mp>=20){P.blastcd=4;P.mp-=20;
+    for(const en of E){const d=Math.hypot(en.x-P.x,en.y-P.y);if(d<130)hit(en,P.dmg*1.6);}
+    boom(P.x,P.y,130,'#f7d774');haptic('medium');}
+  else if(i===1&&P.dashcd<=0){P.dashcd=5;
+    const a=P.face,dx=Math.cos(a),dy=Math.sin(a);
+    P.x=Math.max(20,Math.min(WW-20,P.x+dx*170));P.y=Math.max(20,Math.min(WH-20,P.y+dy*170));
+    P.inv=.4;boom(P.x,P.y,60,'#6fa8ff');haptic('light');}
+  else if(i===2&&P.shieldcd<=0&&P.mp>=30){P.shieldcd=16;P.mp-=30;
+    P.shield=40+P.lv*10;boom(P.x,P.y,80,'#88ffcc');haptic('light');}
+}
+
+function boom(x,y,r,c){FX.push({x,y,r,c,t:0,life:.4,kind:'ring'});}
+function ftext(x,y,s,c){FX.push({x,y,s,c,t:0,life:.8,kind:'txt'});}
+
+function spawnEnemy(){
+  const side=Math.random();
+  let x,y;
+  if(side<.6){x=80+Math.random()*(WW-160);y=-30;}
+  else if(side<.8){x=-30;y=100+Math.random()*400;}
+  else{x=WW+30;y=100+Math.random()*400;}
+  const ranged=Math.random()<.22;
+  E.push({id:idn++,x,y,r:ranged?12:14,hp:26+wave*9+ranged*10,maxhp:26+wave*9+ranged*10,
+    spd:(ranged?52:74)+wave*1.5,dmg:6+wave*.8,ranged,cd:0,slow:0,flash:0});
+}
+
+function hit(en,dmg){
+  en.hp-=dmg;en.flash=.12;ftext(en.x,en.y-18,Math.round(dmg),'#ffe08a');
+  if(en.hp<=0){
+    score++;P.mp=Math.min(P.maxmp,P.mp+4);
+    P.xp+=10;P.hp=Math.min(P.maxhp,P.hp+3);
+    haptic('light');
+    while(P.xp>=P.lv*40){P.xp-=P.lv*40;P.lv++;P.maxhp+=22;P.hp=Math.min(P.maxhp,P.hp+P.maxhp*.3);P.dmg+=5;P.maxmp+=10;
+      boom(P.x,P.y,70,'#f7d774');ftext(P.x,P.y-40,'УРОВЕНЬ '+P.lv,'#f7d774');haptic('medium');}
+  }
+}
+
+function loop(ts){
+  if(over)return;
+  time+=1/60;
+  step();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function step(){
+  const kx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+  const ky=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+  let mx=joy.dx+kx,my=joy.dy+ky;
+  const ml=Math.hypot(mx,my);
+  if(ml>1){mx/=ml;my/=ml;}
+  if(ml>.1)P.face=Math.atan2(my,mx);
+  const spd=(150+P.lv*4)*(time<P.inv?2.2:1);
+  P.x=Math.max(20,Math.min(WW-20,P.x+mx*spd/60));
+  P.y=Math.max(20,Math.min(WH-20,P.y+my*spd/60));
+
+  for(const k of['blastcd','dashcd','shieldcd'])if(P[k]>0)P[k]-=1/60;
+  P.mp=Math.min(P.maxmp,P.mp+.9/60);
+  if(P.shield>0)P.shield=Math.max(0,P.shield-6/60);
+  if(P.atkcd>0)P.atkcd-=1/60;
+
+  waveT-=1/60;
+  if(waveT<=0){wave++;waveT=12;spawnT=0;}
+  spawnT-=1/60;
+  if(spawnT<=0){spawnT=Math.max(.5,2.2-wave*.12);spawnEnemy();if(wave>4&&Math.random()<.3)spawnEnemy();}
+
+  if(P.atkcd<=0){
+    let best=null,bd=170;
+    for(const en of E){const d=Math.hypot(en.x-P.x,en.y-P.y);if(d<bd){bd=d;best=en;}}
+    if(best){P.atkcd=.55;
+      PROJ.push({x:P.x,y:P.y,tx:best.x,ty:best.y,spd:520,dmg:P.dmg,src:'p',tid:best});
+      P.face=Math.atan2(best.y-P.y,best.x-P.x);}
+  }
+
+  for(const en of E){
+    if(en.flash>0)en.flash-=1/60;
+    const d=Math.hypot(P.x-en.x,P.y-en.y);
+    const a=Math.atan2(P.y-en.y,P.x-en.x);
+    if(en.ranged){
+      en.cd-=1/60;
+      if(d>150){en.x+=Math.cos(a)*en.spd/60;en.y+=Math.sin(a)*en.spd/60;}
+      else if(en.cd<=0){en.cd=1.6;PROJ.push({x:en.x,y:en.y,tx:P.x,ty:P.y,spd:300,dmg:en.dmg,src:'e'});}
+    }else{
+      if(d>26){en.x+=Math.cos(a)*en.spd/60;en.y+=Math.sin(a)*en.spd/60;}
+      else damagePlayer(en.dmg/30);
+    }
+  }
+
+  for(const t of TOWERS){
+    if(t.hp<=0)continue;
+    t.cd-=1/60;
+    const d=Math.hypot(P.x-t.x,P.y-t.y);
+    if(d<210&&t.cd<=0){t.cd=1.2;PROJ.push({x:t.x,y:t.y,tx:P.x,ty:P.y,spd:340,dmg:14+wave,src:'e'});}
+  }
+  if(BASE.hp>0){
+    const d=Math.hypot(P.x-BASE.x,P.y-BASE.y);
+    if(d<80)damagePlayer(20/60);
+  }
+
+  for(let i=PROJ.length-1;i>=0;i--){
+    const p=PROJ[i];
+    const tx=p.tid&&!p.tid.dead?p.tid.x:p.tx, ty=p.tid&&!p.tid.dead?p.tid.y:p.ty;
+    const dx=tx-p.x,dy=ty-p.y,d=Math.hypot(dx,dy);
+    if(d<12){
+      if(p.src==='p'&&p.tid){hit(p.tid,p.dmg);}
+      else if(p.src==='e'){damagePlayer(p.dmg);}
+      PROJ.splice(i,1);continue;
+    }
+    p.x+=dx/d*p.spd/60;p.y+=dy/d*p.spd/60;
+  }
+
+  for(let i=E.length-1;i>=0;i--)if(E[i].hp<=0)E.splice(i,1);
+  for(let i=FX.length-1;i>=0;i--){FX[i].t+=1/60;if(FX[i].t>=FX[i].life)FX.splice(i,1);}
+
+  if(BASE.hp>0){
+    let bd=160;
+    for(const p of PROJ){if(p.src!=='p')continue;
+      const d=Math.hypot(BASE.x-p.x,BASE.y-p.y);
+      if(d<40){p.tx=BASE.x;p.ty=BASE.y;
+        if(Math.hypot(BASE.x-p.x,BASE.y-p.y)<14){BASE.hp-=p.dmg;ftext(BASE.x,BASE.y-30,Math.round(p.dmg),'#ff6a5a');p.gone=true;}}}
+    for(let i=PROJ.length-1;i>=0;i--)if(PROJ[i].gone)PROJ.splice(i,1);
+    if(BASE.hp<=0){over=true;win=true;endGame();}
+  }
+
+  function damagePlayer(d){
+    if(time<P.inv)return;
+    let dd=d;
+    if(P.shield>0){const a=Math.min(P.shield,dd);P.shield-=a;dd-=a;}
+    if(dd<=0)return;
+    P.hp-=dd;
+    if(d>2)haptic('heavy');
+    if(P.hp<=0){over=true;win=false;endGame();}
+  }
+  P.hp=Math.max(0,P.hp);
+  updHud();
+}
+
+function endGame(){
+  const best=+(localStorage.getItem('al_best_arena')||0);
+  if(score>best)localStorage.setItem('al_best_arena',score);
+  const b=document.getElementById('banner');
+  document.getElementById('btitle').textContent=win?'ПОБЕДА!':'ТЫ ПАЛ';
+  document.getElementById('btitle').className=win?'win':'lose';
+  document.getElementById('btext').innerHTML=
+    (win?'Вражеская база разрушена!':'Волна '+wave+' оказалась сильнее.')+'<br>Счёт: <b>'+score+'</b> · Уровень: <b>'+P.lv+'</b>'+
+    (score>best?'<br>🏆 Новый рекорд!':'<br>Рекорд: '+Math.max(best,score));
+  b.style.display='flex';
+  try{Telegram.WebApp.HapticFeedback.notificationOccurred(win?'success':'error')}catch(e){}
+}
+
+function updHud(){
+  document.getElementById('hp').style.width=(P.hp/P.maxhp*100)+'%';
+  document.getElementById('mp').style.width=(P.mp/P.maxmp*100)+'%';
+  document.getElementById('stats').textContent='Ур. '+P.lv+' · Атака '+Math.round(P.dmg)+(P.shield>0?' · Щит '+Math.round(P.shield):'');
+  document.getElementById('score').textContent='Счёт: '+score+' · Волна '+wave;
+  const sks=['sk0','sk1','sk2'],cds=[P.blastcd/4,P.dashcd/5,P.shieldcd/16];
+  sks.forEach((id,i)=>{const el=document.getElementById(id);
+    el.classList.toggle('cd',cds[i]>0);el.style.setProperty('--cd',(cds[i]*100)+'%');});
+}
+
+let cam={x:0,y:0};
+function draw(){
+  cam.x=Math.max(0,Math.min(WW-W,P.x-W/2));
+  cam.y=Math.max(0,Math.min(WH-H,P.y-H/2));
+  if(WW<W)cam.x=(WW-W)/2;if(WH<H)cam.y=(WH-H)/2;
+  ctx.fillStyle='#0d1122';ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.translate(-cam.x,-cam.y);
+  ctx.strokeStyle='#1a2244';ctx.lineWidth=1;
+  const gs=100;
+  for(let gx=0;gx<=WW;gx+=gs){ctx.beginPath();ctx.moveTo(gx,0);ctx.lineTo(gx,WH);ctx.stroke();}
+  for(let gy=0;gy<=WH;gy+=gs){ctx.beginPath();ctx.moveTo(0,gy);ctx.lineTo(WW,gy);ctx.stroke();}
+  ctx.strokeStyle='#232c4d';ctx.strokeRect(0,0,WW,WH);
+  ctx.fillStyle='#1b2450';
+  ctx.fillRect(BASE.x-70,BASE.y-50,140,100);
+  ctx.fillStyle='#3b2d5e';
+  ctx.beginPath();ctx.arc(BASE.x,BASE.y,44,0,7);ctx.fill();
+  ctx.fillStyle='#c0392b';ctx.font='900 20px sans-serif';ctx.textAlign='center';
+  ctx.fillText('🏰',BASE.x,BASE.y+7);
+  ctx.fillStyle='#0009';ctx.fillRect(BASE.x-44,BASE.y-66,88,7);
+  ctx.fillStyle='#ff6a5a';ctx.fillRect(BASE.x-44,BASE.y-66,88*Math.max(0,BASE.hp/BASE.maxhp),7);
+  for(const t of TOWERS){
+    if(t.hp<=0){ctx.fillStyle='#222841';ctx.beginPath();ctx.arc(t.x,t.y,20,0,7);ctx.fill();continue;}
+    ctx.fillStyle='#2d3654';ctx.beginPath();ctx.arc(t.x,t.y,22,0,7);ctx.fill();
+    ctx.fillStyle='#e8892b';ctx.beginPath();ctx.arc(t.x,t.y-24,8,0,7);ctx.fill();
+    ctx.fillStyle='#0009';ctx.fillRect(t.x-22,t.y-38,44,6);
+    ctx.fillStyle='#ff8a3d';ctx.fillRect(t.x-22,t.y-38,44*Math.max(0,t.hp/t.maxhp),6);
+  }
+  for(const en of E){
+    ctx.fillStyle=en.flash>0?'#fff':(en.ranged?'#b26fff':'#ff6a5a');
+    ctx.beginPath();ctx.arc(en.x,en.y,en.r,0,7);ctx.fill();
+    ctx.fillStyle='#0009';ctx.fillRect(en.x-14,en.y-en.r-9,28,4);
+    ctx.fillStyle='#ff4444';ctx.fillRect(en.x-14,en.y-en.r-9,28*Math.max(0,en.hp/en.maxhp),4);
+  }
+  for(const p of PROJ){
+    ctx.fillStyle=p.src==='p'?'#ffe08a':'#ff8a8a';
+    ctx.beginPath();ctx.arc(p.x,p.y,4,0,7);ctx.fill();
+  }
+  ctx.save();
+  if(time<P.inv)ctx.globalAlpha=.5;
+  ctx.fillStyle='#3b7bff';ctx.beginPath();ctx.arc(P.x,P.y,P.r,0,7);ctx.fill();
+  ctx.fillStyle='#6fa8ff';ctx.beginPath();ctx.arc(P.x+Math.cos(P.face)*6,P.y+Math.sin(P.face)*6,7,0,7);ctx.fill();
+  if(P.shield>0){ctx.strokeStyle='#88ffcc';ctx.lineWidth=3;ctx.beginPath();ctx.arc(P.x,P.y,P.r+6,0,7);ctx.stroke();}
+  ctx.restore();
+  ctx.fillStyle='#0009';ctx.fillRect(P.x-16,P.y-P.r-12,32,5);
+  ctx.fillStyle='#2ecc71';ctx.fillRect(P.x-16,P.y-P.r-12,32*P.hp/P.maxhp,5);
+  for(const f of FX){
+    const k=f.t/f.life;
+    if(f.kind==='ring'){ctx.strokeStyle=f.c;ctx.globalAlpha=1-k;ctx.lineWidth=3;
+      ctx.beginPath();ctx.arc(f.x,f.y,f.r*k,0,7);ctx.stroke();ctx.globalAlpha=1;}
+    else{ctx.font='700 13px sans-serif';ctx.fillStyle=f.c;ctx.globalAlpha=1-k;
+      ctx.fillText(f.s,f.x,f.y-k*26);ctx.globalAlpha=1;}
+  }
+  ctx.restore();
+  const vg=ctx.createRadialGradient(W/2,H/2,H*.4,W/2,H/2,H*.85);
+  vg.addColorStop(0,'transparent');vg.addColorStop(1,'#00000088');
+  ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+}
+
+restart();
+</script>
+</body>
+</html>

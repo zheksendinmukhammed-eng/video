@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Змейка</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  body{background:#0b0e1a;color:#e8ecff;font-family:-apple-system,'Segoe UI',Roboto,sans-serif;
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:14px;touch-action:none}
+  .top{width:100%;max-width:420px;display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .back{color:#8a93c4;text-decoration:none;font-size:14px;padding:8px 0}
+  .scores{display:flex;gap:8px}
+  .sc{background:#141a2e;border:1px solid #232c4d;border-radius:10px;padding:6px 14px;text-align:center}
+  .sc small{display:block;color:#8a93c4;font-size:10px}
+  .sc b{font-size:17px;color:#2ecc71}
+  h1{font-size:26px;font-weight:900;background:linear-gradient(90deg,#7fe07f,#1a9c55);
+     -webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:12px}
+  #cv{background:#141a2e;border:1px solid #232c4d;border-radius:14px;max-width:420px;width:100%}
+  .hint{color:#8a93c4;font-size:12px;margin-top:12px}
+  .over{position:fixed;inset:0;background:#0b0e1ae6;display:none;align-items:center;justify-content:center;
+        flex-direction:column;z-index:5}
+  .over h2{font-size:30px;margin-bottom:8px;color:#ff6a5a}
+  .over p{color:#8a93c4;margin-bottom:18px}
+  button{background:linear-gradient(90deg,#2ecc71,#1a9c55);color:#fff;font-size:15px;font-weight:700;
+         border:none;border-radius:12px;padding:12px 30px}
+</style>
+</head>
+<body>
+  <div class="top">
+    <a class="back" href="../index.html">← Меню</a>
+    <div class="scores">
+      <div class="sc"><small>СЧЁТ</small><b id="score">0</b></div>
+      <div class="sc"><small>РЕКОРД</small><b id="best">0</b></div>
+    </div>
+  </div>
+  <h1>🐍 Змейка</h1>
+  <canvas id="cv" width="420" height="420"></canvas>
+  <div class="hint">Свайпай или стрелки. Скорость растёт с каждым яблоком.</div>
+  <div class="over" id="over">
+    <h2>Игра окончена</h2>
+    <p id="otext"></p>
+    <button onclick="newGame()">Заново</button>
+  </div>
+<script>
+try{const wa=window.Telegram&&Telegram.WebApp;if(wa){wa.ready();wa.expand();wa.setBackgroundColor('#0b0e1a');}}catch(e){}
+function haptic(t){try{Telegram.WebApp.HapticFeedback.impactOccurred(t)}catch(e){}}
+
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+if(!ctx.roundRect){CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){
+  this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);
+  this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath();return this;};}
+const N=17,CELL=cv.width/N;
+let snake,dir,nextDir,food,score,dead,tick,tickMs,foodPulse;
+
+function newGame(){
+  snake=[{x:8,y:8},{x:7,y:8},{x:6,y:8}];
+  dir={x:1,y:0};nextDir=dir;score=0;dead=false;tick=0;tickMs=170;foodPulse=0;
+  placeFood();
+  document.getElementById('over').style.display='none';
+  document.getElementById('score').textContent=0;
+  document.getElementById('best').textContent=+(localStorage.getItem('al_best_snake')||0);
+  requestAnimationFrame(loop);
+}
+
+function placeFood(){
+  do{food={x:Math.floor(Math.random()*N),y:Math.floor(Math.random()*N)};}
+  while(snake.some(s=>s.x===food.x&&s.y===food.y));
+}
+
+function step(){
+  dir=nextDir;
+  const h={x:(snake[0].x+dir.x+N)%N,y:(snake[0].y+dir.y+N)%N};
+  if(snake.some(s=>s.x===h.x&&s.y===h.y)){die();return;}
+  snake.unshift(h);
+  if(h.x===food.x&&h.y===food.y){
+    score+=10;haptic('light');
+    document.getElementById('score').textContent=score;
+    tickMs=Math.max(70,tickMs-4);
+    placeFood();
+    foodPulse=1;
+  }else snake.pop();
+}
+
+function die(){
+  dead=true;
+  const best=+(localStorage.getItem('al_best_snake')||0);
+  if(score>best)localStorage.setItem('al_best_snake',score);
+  document.getElementById('otext').textContent='Счёт: '+score+' · Рекорд: '+Math.max(best,score);
+  document.getElementById('over').style.display='flex';
+  try{Telegram.WebApp.HapticFeedback.notificationOccurred('error')}catch(e){}
+}
+
+let last=0;
+function loop(ts){
+  if(!last)last=ts;
+  const dt=ts-last;last=ts;
+  if(!dead){
+    tick+=dt;
+    while(tick>=tickMs){tick-=tickMs;step();if(dead)break;}
+    foodPulse=Math.max(0,foodPulse-dt/300);
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function draw(){
+  ctx.fillStyle='#141a2e';ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.strokeStyle='#1a2244';ctx.lineWidth=1;
+  for(let i=1;i<N;i++){
+    ctx.beginPath();ctx.moveTo(i*CELL,0);ctx.lineTo(i*CELL,cv.height);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(0,i*CELL);ctx.lineTo(cv.width,i*CELL);ctx.stroke();
+  }
+  const fp=1+foodPulse*.3;
+  ctx.font=(CELL*fp*.7)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('🍎',food.x*CELL+CELL/2,food.y*CELL+CELL/2+1);
+  snake.forEach((s,i)=>{
+    const k=1-i/(snake.length+3);
+    ctx.fillStyle=i===0?'#7fe07f':'rgba(46,204,113,'+(0.35+k*0.55)+')';
+    const p=2;
+    ctx.beginPath();
+    ctx.roundRect(s.x*CELL+p,s.y*CELL+p,CELL-p*2,CELL-p*2,6);
+    ctx.fill();
+  });
+  ctx.fillStyle='#0b0e1a';
+  const h=snake[0];
+  const ex=h.x*CELL+CELL/2+dir.x*4,ey=h.y*CELL+CELL/2+dir.y*4;
+  ctx.beginPath();ctx.arc(ex-dir.y*5,ey-dir.x*5,2.2,0,7);ctx.fill();
+  ctx.beginPath();ctx.arc(ex+dir.y*5,ey+dir.x*5,2.2,0,7);ctx.fill();
+}
+
+let sx,sy;
+addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY},{passive:true});
+addEventListener('touchend',e=>{
+  const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
+  if(Math.max(Math.abs(dx),Math.abs(dy))<20)return;
+  let nd;
+  if(Math.abs(dx)>Math.abs(dy))nd={x:dx>0?1:-1,y:0};else nd={x:0,y:dy>0?1:-1};
+  if(nd.x!==-dir.x||nd.y!==-dir.y)nextDir=nd;
+},{passive:true});
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  let nd=null;
+  if(k==='arrowleft'||k==='a')nd={x:-1,y:0};
+  if(k==='arrowright'||k==='d')nd={x:1,y:0};
+  if(k==='arrowup'||k==='w')nd={x:0,y:-1};
+  if(k==='arrowdown'||k==='s')nd={x:0,y:1};
+  if(nd&&(nd.x!==-dir.x||nd.y!==-dir.y))nextDir=nd;
+});
+
+newGame();
+</script>
+</body>
+</html>

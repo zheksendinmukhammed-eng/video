@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>2048</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  body{background:#0b0e1a;color:#e8ecff;font-family:-apple-system,'Segoe UI',Roboto,sans-serif;
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:14px;touch-action:none}
+  .top{width:100%;max-width:420px;display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .back{color:#8a93c4;text-decoration:none;font-size:14px;padding:8px 0}
+  .scores{display:flex;gap:8px}
+  .sc{background:#141a2e;border:1px solid #232c4d;border-radius:10px;padding:6px 14px;text-align:center}
+  .sc small{display:block;color:#8a93c4;font-size:10px}
+  .sc b{font-size:17px;color:#f7d774}
+  h1{font-size:26px;font-weight:900;background:linear-gradient(90deg,#f7d774,#e8892b);
+     -webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:12px}
+  #grid{width:100%;max-width:420px;aspect-ratio:1;background:#141a2e;border:1px solid #232c4d;
+        border-radius:14px;padding:8px;display:grid;grid-template:repeat(4,1fr)/repeat(4,1fr);gap:8px}
+  .cell{background:#1c2547;border-radius:9px;display:flex;align-items:center;justify-content:center;
+        font-weight:900;font-size:clamp(18px,7vw,30px);transition:all .08s}
+  .pop{animation:pop .12s}
+  @keyframes pop{0%{transform:scale(.6)}100%{transform:scale(1)}}
+  .hint{color:#8a93c4;font-size:12px;margin-top:12px}
+  .over{position:fixed;inset:0;background:#0b0e1ae6;display:none;align-items:center;justify-content:center;
+        flex-direction:column;z-index:5}
+  .over h2{font-size:30px;margin-bottom:8px}
+  .over p{color:#8a93c4;margin-bottom:18px}
+  button{background:linear-gradient(90deg,#2ecc71,#1a9c55);color:#fff;font-size:15px;font-weight:700;
+         border:none;border-radius:12px;padding:12px 30px}
+</style>
+</head>
+<body>
+  <div class="top">
+    <a class="back" href="../index.html">← Меню</a>
+    <div class="scores">
+      <div class="sc"><small>СЧЁТ</small><b id="score">0</b></div>
+      <div class="sc"><small>РЕКОРД</small><b id="best">0</b></div>
+    </div>
+  </div>
+  <h1>2048</h1>
+  <div id="grid"></div>
+  <div class="hint">Свайпай или стрелки на клавиатуре</div>
+  <div class="over" id="over">
+    <h2 id="otitle">Игра окончена</h2>
+    <p id="otext"></p>
+    <button onclick="newGame()">Заново</button>
+  </div>
+<script>
+try{const wa=window.Telegram&&Telegram.WebApp;if(wa){wa.ready();wa.expand();wa.setBackgroundColor('#0b0e1a');}}catch(e){}
+function haptic(t){try{Telegram.WebApp.HapticFeedback.impactOccurred(t)}catch(e){}}
+
+const COLORS={2:'#3b4a7a',4:'#455896',8:'#3b7bff',16:'#2f9ee0',32:'#2ecc71',64:'#1a9c55',
+  128:'#e8892b',256:'#e07b2b',512:'#d95f2b',1024:'#c0392b',2048:'#f7d774',4096:'#b26fff',8192:'#6fa8ff'};
+let g,score,over=false,won=false;
+
+function newGame(){
+  g=Array.from({length:4},()=>[0,0,0,0]);score=0;over=false;won=false;
+  document.getElementById('over').style.display='none';
+  add();add();render();
+}
+
+function add(){
+  const free=[];
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++)if(!g[r][c])free.push([r,c]);
+  if(!free.length)return;
+  const[r,c]=free[Math.floor(Math.random()*free.length)];
+  g[r][c]=Math.random()<.9?2:4;
+}
+
+function render(){
+  const el=document.getElementById('grid');el.innerHTML='';
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++){
+    const d=document.createElement('div');d.className='cell';
+    const v=g[r][c];
+    if(v){d.textContent=v;d.style.background=COLORS[v]||'#f7d774';
+      d.style.color=v<=4?'#c7d0f5':(v===2048||v>=4096?'#0b0e1a':'#fff');}
+    el.appendChild(d);
+  }
+  document.getElementById('score').textContent=score;
+  const best=Math.max(score,+(localStorage.getItem('al_best_2048')||0));
+  document.getElementById('best').textContent=best;
+}
+
+function slide(row){
+  const a=row.filter(v=>v);
+  for(let i=0;i<a.length-1;i++){
+    if(a[i]===a[i+1]){a[i]*=2;score+=a[i];a.splice(i+1,1);
+      if(a[i]===2048&&!won){won=true;setTimeout(winMsg,100);}}
+  }
+  while(a.length<4)a.push(0);
+  let moved=false;
+  for(let i=0;i<4;i++)if(a[i]!==row[i])moved=true;
+  return{row:a,moved};
+}
+
+function move(dir){
+  if(over)return;
+  const before=JSON.stringify(g);
+  for(let i=0;i<4;i++){
+    let line=[];
+    for(let j=0;j<4;j++){
+      if(dir==='l')line.push(g[i][j]);
+      if(dir==='r')line.push(g[i][3-j]);
+      if(dir==='u')line.push(g[j][i]);
+      if(dir==='d')line.push(g[3-j][i]);
+    }
+    const r=slide(line).row;
+    for(let j=0;j<4;j++){
+      const v=r[j];
+      if(dir==='l')g[i][j]=v;
+      if(dir==='r')g[i][3-j]=v;
+      if(dir==='u')g[j][i]=v;
+      if(dir==='d')g[3-j][i]=v;
+    }
+  }
+  if(JSON.stringify(g)!==before){
+    haptic('light');add();render();
+    if(!canMove())setTimeout(loseMsg,150);
+  }
+}
+
+function canMove(){
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++){
+    if(!g[r][c])return true;
+    if(c<3&&g[r][c]===g[r][c+1])return true;
+    if(r<3&&g[r][c]===g[r+1][c])return true;
+  }
+  return false;
+}
+
+function loseMsg(){
+  over=true;
+  const best=+(localStorage.getItem('al_best_2048')||0);
+  if(score>best)localStorage.setItem('al_best_2048',score);
+  document.getElementById('otitle').textContent='Ходов больше нет';
+  document.getElementById('otext').textContent='Счёт: '+score;
+  document.getElementById('over').style.display='flex';
+  try{Telegram.WebApp.HapticFeedback.notificationOccurred('error')}catch(e){}
+}
+function winMsg(){
+  const best=+(localStorage.getItem('al_best_2048')||0);
+  if(score>best)localStorage.setItem('al_best_2048',score);
+  document.getElementById('otitle').textContent='🏆 2048!';
+  document.getElementById('otitle').style.color='#f7d774';
+  document.getElementById('otext').textContent='Ты собрал 2048! Счёт: '+score+'. Можно продолжить.';
+  document.getElementById('over').style.display='flex';
+  try{Telegram.WebApp.HapticFeedback.notificationOccurred('success')}catch(e){}
+}
+
+let sx,sy;
+addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY},{passive:true});
+addEventListener('touchend',e=>{
+  const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
+  if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;
+  if(Math.abs(dx)>Math.abs(dy))move(dx>0?'r':'l');else move(dy>0?'d':'u');
+},{passive:true});
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='arrowleft'||k==='a')move('l');
+  if(k==='arrowright'||k==='d')move('r');
+  if(k==='arrowup'||k==='w')move('u');
+  if(k==='arrowdown'||k==='s')move('d');
+});
+
+newGame();
+</script>
+</body>
+</html>
